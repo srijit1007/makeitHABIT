@@ -91,7 +91,7 @@ function monthKeys(includeFuture = false) {
 }
 
 function isDone(habit, key = getTodayKey()) {
-    return habit.attendance?.[key] !== "holiday" && Boolean(habit.history?.[key]);
+    return habit.attendance?.[key] === "holiday" || Boolean(habit.history?.[key]);
 }
 
 function setDone(habit, key, value) {
@@ -251,7 +251,9 @@ function renderHabits() {
     }
 
     list.innerHTML = state.habits.map(habit => {
+        const holiday = habit.attendance?.[getTodayKey()] === "holiday";
         const done = isDone(habit);
+        const completionClass = holiday ? "holiday" : done ? "done" : "";
         const hasSafeZone = habit.safe !== "NA";
         const showActions = state.activeActionHabitId === habit.id;
 
@@ -262,7 +264,7 @@ function renderHabits() {
         ` : "";
 
         return `
-            <div class="habit-row ${done ? "done" : ""} ${showActions ? "show-actions" : ""}"
+            <div class="habit-row ${completionClass} ${showActions ? "show-actions" : ""}"
                  data-habit-row="${habit.id}">
                 <div class="habit-time">${formatTime(habit.time)}</div>
 
@@ -273,7 +275,7 @@ function renderHabits() {
                     </div>
 
                     <div class="habit-meta">
-                        ${done ? "Completed today" : `Complete by ${formatTime(habit.time)}`} · Hold for options
+                        ${holiday ? "Holiday · counts as complete" : done ? "Completed today" : `Complete by ${formatTime(habit.time)}`} · Hold for options
                     </div>
 
                     ${hasSafeZone ? `
@@ -283,9 +285,9 @@ function renderHabits() {
                     ` : ""}
                 </div>
 
-                <button class="complete-button ${done ? "done" : ""}"
+                <button class="complete-button ${completionClass}"
                         data-complete="${habit.id}"
-                        title="${done ? "Mark incomplete" : "Mark done"}">
+                        title="${holiday ? "Holiday — mark absent" : done ? "Mark incomplete" : "Mark done"}">
                     ${done ? "✓" : "○"}
                 </button>
 
@@ -460,8 +462,16 @@ function openAttendance(habitId) {
     document.getElementById("attendanceSubtitle").textContent =
         `Safe zone: ${habit.safe}%. Sunday and Monday are built-in holidays.`;
 
-    state.selectedAttendanceDay = null;
+    state.selectedAttendanceDay = getTodayKey();
     renderAttendance();
+
+    const tableWrapper = document.querySelector(".attendance-table-wrapper");
+    const todayButton = tableWrapper.querySelector(".attendance-day.today");
+    if (todayButton && tableWrapper.clientWidth > 0) {
+        const stickyColumn = tableWrapper.querySelector("th");
+        tableWrapper.scrollLeft += todayButton.getBoundingClientRect().left
+            - tableWrapper.getBoundingClientRect().left - stickyColumn.offsetWidth - 8;
+    }
 
     setTimeout(() => {
         document.getElementById("attendanceCard").scrollIntoView({
@@ -543,9 +553,8 @@ function renderAttendance() {
         header.appendChild(th);
     }
 
-    const body = document.getElementById("attendanceTableBody");
-    let html = `<tr><td>${escapeHtml(habit.name)}</td>`;
-
+    const desktopDays = [];
+    const mobileDays = [];
     const todayKey = getTodayKey();
     for (const key of monthKeys(true)) {
         const future = key > todayKey;
@@ -560,29 +569,30 @@ function renderAttendance() {
         else if (status === "holiday") text = "Holiday";
         else text = "—";
 
-        html += `
-            <td>
-                <button
-                    class="attendance-day ${status} ${today ? "today" : ""}"
-                    data-attendance-day="${key}"
-                    ${future ? "disabled" : ""}
-                    title="${
-                        future ? "Future day" : `Select ${formatDate(key)}`
-                    }"
-                >
-                    ${text}
-                </button>
-            </td>
+        const label = `${formatDate(key)}: ${future ? "Future day" : text}`;
+        const button = `
+            <button type="button"
+                class="attendance-day ${status} ${today ? "today" : ""}"
+                data-attendance-day="${key}" ${future ? "disabled" : ""}
+                aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
         `;
+        desktopDays.push(`<td>${button}${text}</button></td>`);
+        mobileDays.push(`${button}<strong>${Number(key.slice(-2))}</strong><span>${text}</span></button>`);
     }
 
-    html += "</tr>";
-    body.innerHTML = html;
+    document.getElementById("attendanceTableBody").innerHTML =
+        `<tr><td>${escapeHtml(habit.name)}</td>${desktopDays.join("")}</tr>`;
+    document.getElementById("attendanceMobileDays").innerHTML = mobileDays.join("");
+    renderAttendanceSelection();
+}
 
+function renderAttendanceSelection() {
+    const key = state.selectedAttendanceDay;
     document.getElementById("selectedDayText").textContent =
-        state.selectedAttendanceDay
-            ? formatDate(state.selectedAttendanceDay)
-            : "No day selected";
+        key === getTodayKey() ? `Today · ${formatDate(key)}` : key ? formatDate(key) : "No day selected";
+    document.querySelectorAll("[data-attendance-day]:not(:disabled)").forEach(button => {
+        button.setAttribute("aria-pressed", String(button.dataset.attendanceDay === key));
+    });
 }
 
 function escapeHtml(text) {
@@ -760,8 +770,7 @@ document.addEventListener("click", event => {
         state.selectedAttendanceDay =
             attendanceDay.dataset.attendanceDay;
 
-        document.getElementById("selectedDayText").textContent =
-            formatDate(state.selectedAttendanceDay);
+        renderAttendanceSelection();
 
         return;
     }

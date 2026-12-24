@@ -5,6 +5,8 @@
     --green: #07913f;
     --green-soft: #cce3b9;
     --green-pale: #dcebd8;
+    --holiday-purple: #692ab1;
+    --holiday-glow: 0 0 10px rgba(129, 53, 213, .55);
     --yellow: #f5c928;
     --yellow-dark: #b98d00;
     --line: rgba(15, 19, 22, .10);
@@ -601,6 +603,12 @@ button { cursor: pointer; }
     border-color: rgba(7,145,63,.13);
 }
 
+.complete-button.holiday {
+    background: var(--holiday-purple);
+    color: white;
+    box-shadow: var(--holiday-glow);
+}
+
 .safe-tag {
     display: inline-block;
     margin-left: 6px;
@@ -656,6 +664,7 @@ button { cursor: pointer; }
 
 .attendance-card {
     grid-column: 1 / -1;
+    min-width: 0;
     padding: 28px;
 }
 
@@ -693,6 +702,10 @@ button { cursor: pointer; }
     overflow-x: auto;
     border: 1px solid #dddcd6;
     border-radius: 16px;
+}
+
+.attendance-mobile-days {
+    display: none;
 }
 
 .attendance-table {
@@ -753,8 +766,9 @@ button { cursor: pointer; }
 }
 
 .attendance-day.holiday {
-    background: #a7a7a5;
+    background: var(--holiday-purple);
     color: white;
+    box-shadow: var(--holiday-glow);
 }
 
 .attendance-day.future {
@@ -764,6 +778,11 @@ button { cursor: pointer; }
 
 .attendance-day.today {
     outline: 2px solid var(--yellow);
+}
+
+.attendance-day[aria-pressed="true"] {
+    outline: 2px solid var(--black);
+    outline-offset: 2px;
 }
 
 .attendance-controls {
@@ -796,8 +815,8 @@ button { cursor: pointer; }
 }
 
 .attendance-control.holiday {
-    background: #dededb;
-    color: #555;
+    background: #eadbfa;
+    color: var(--holiday-purple);
 }
 
 .selected-day-text {
@@ -821,7 +840,8 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 600px) {
-    .app-shell { width: 94vw; }
+    .app-shell { width: 94%; }
+    .dashboard, .left-column { grid-template-columns: minmax(0, 1fr); }
     .topbar { align-items: flex-start; }
     .motivation-button { width: 50px; height: 50px; }
     .dial-card { padding: 22px 17px; }
@@ -834,6 +854,31 @@ button { cursor: pointer; }
     .card-heading { flex-direction: column; }
     .header-actions { align-self: flex-start; }
     .attendance-summary { grid-template-columns: repeat(2,1fr); }
+
+    .attendance-card { display: flex; flex-direction: column; }
+    .attendance-table-wrapper { display: none; }
+    .attendance-controls {
+        order: 1;
+        margin-top: 0;
+    }
+    .attendance-controls > span:first-child { display: none; }
+    .attendance-control { min-height: 44px; }
+    .selected-day-text { order: -1; flex-basis: 100%; margin-left: 0; }
+    .attendance-mobile-days {
+        order: 2;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 9px;
+        margin-top: 16px;
+    }
+    .attendance-mobile-days .attendance-day {
+        display: grid;
+        place-content: center;
+        gap: 3px;
+        width: 100%;
+        min-height: 48px;
+    }
+    .attendance-mobile-days strong { font-size: .9rem; }
 }
 
 /* Attendance cells remain clickable on built-in Sunday/Monday holidays. */
@@ -842,5 +887,7 @@ button { cursor: pointer; }
 }
 .attendance-day:not(:disabled):hover {
     transform: translateY(-1px);
+}
+.attendance-day:not(:disabled):not(.holiday):hover {
     box-shadow: 0 0 0 2px rgba(245,201,40,.35);
 }
