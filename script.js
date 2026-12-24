@@ -1,4 +1,6 @@
 const STORAGE_KEY = "makeitFUN_habits_v3";
+const DEFAULT_HOLIDAYS = [0, 6];
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function getDefaultHabits() {
     return [
@@ -15,6 +17,7 @@ let state = {
     view: "today",
     selectedHabitId: null,
     attendanceHabitId: null,
+    attendanceMonth: null,
     selectedAttendanceDay: null,
     openDay: null,
     activeActionHabitId: null
@@ -59,8 +62,42 @@ function formatDate(key) {
 }
 
 function isBuiltInHoliday(key) {
-    const day = parseKey(key).getDay();
-    return day === 0 || day === 1; // Sunday + Monday are initially holidays
+    return DEFAULT_HOLIDAYS.includes(parseKey(key).getDay());
+}
+
+function getHolidayWeekdays(habit, key) {
+    const rule = habit.holidayRules?.findLast(rule =>
+        key >= rule.start && (!rule.end || key <= rule.end)
+    );
+    return rule?.days ?? habit.primaryHolidays ?? DEFAULT_HOLIDAYS;
+}
+
+function getSession(habit) {
+    if (habit.session) return habit.session;
+    const keys = monthKeys(true);
+    return { mode: "month", start: keys[0], end: keys.at(-1) };
+}
+
+function* datesInRange(start, end) {
+    const date = parseKey(start);
+    const last = parseKey(end);
+    while (date <= last) {
+        yield dateKey(date);
+        date.setDate(date.getDate() + 1);
+    }
+}
+
+function sessionEnd(start, months) {
+    const date = parseKey(start);
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + months + 1, 0).getDate();
+    const day = date.getDate();
+    date.setMonth(date.getMonth() + months, Math.min(day, lastDay));
+    if (day <= lastDay) date.setDate(date.getDate() - 1);
+    return dateKey(date);
+}
+
+function sessionDateLabel(key) {
+    return parseKey(key).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 function isEligibleDay(habit, key) {
@@ -270,9 +307,7 @@ function renderHabits() {
                         ${escapeHtml(habit.name)} ${safeTag}
                     </span>
 
-                    <span class="habit-meta">
-                        ${holiday ? "Holiday · counts as complete" : done ? "Completed today" : `Complete by ${formatTime(habit.time)}`}<span class="hold-hint"> · Hold for options</span>
-                    </span>
+                    <span class="habit-options-hint">Double tap or hold for options</span>
 
                     ${hasSafeZone ? `
                         <span class="attendance-hint">Open attendance</span>
@@ -459,10 +494,7 @@ function openAttendance(habitId) {
     document.getElementById("attendanceCard").classList.remove("hidden");
 
     document.getElementById("attendanceTitle").textContent = habit.name;
-    document.getElementById("attendanceSubtitle").textContent =
-        `Safe zone: ${habit.safe}%. Sunday and Monday are built-in holidays.`;
-
-    state.selectedAttendanceDay = getTodayKey();
+    selectSessionDate(habit);
     renderAttendance();
 
     const tableWrapper = document.querySelector(".attendance-table-wrapper");
@@ -488,10 +520,15 @@ function closeAttendance() {
 }
 
 function getAttendanceStatus(habit, key) {
+    const weekdays = getHolidayWeekdays(habit, key);
+    const scheduledHoliday = weekdays.includes(parseKey(key).getDay());
+    if (scheduledHoliday && weekdays === habit.primaryHolidays && !habit.primaryHolidayExceptions?.[key]) {
+        return "holiday";
+    }
     const override = habit.attendance?.[key];
     const done = isDone(habit, key);
     if (override === "holiday") return "holiday";
-    if (!override && isBuiltInHoliday(key) && !(habit.safe !== "NA" && done)) {
+    if (!override && scheduledHoliday) {
         return "holiday";
     }
     return done ? "present" : "absent";
@@ -502,6 +539,11 @@ function setAttendanceStatus(habit, key, status) {
 
     habit.attendance ||= {};
     habit.attendance[key] = status;
+    if (getHolidayWeekdays(habit, key) === habit.primaryHolidays
+        && habit.primaryHolidays.includes(parseKey(key).getDay())) {
+        habit.primaryHolidayExceptions ||= {};
+        habit.primaryHolidayExceptions[key] = true;
+    }
 
     setDone(habit, key, status === "present");
 
@@ -510,19 +552,20 @@ function setAttendanceStatus(habit, key, status) {
 }
 
 function getAttendanceStats(habit) {
-    const keys = monthKeys(false);
+    const { start, end } = getSession(habit);
+    const today = getTodayKey();
 
     let present = 0;
     let absent = 0;
     let holiday = 0;
 
-    keys.forEach(key => {
+    for (const key of datesInRange(start, end < today ? end : today)) {
         const status = getAttendanceStatus(habit, key);
 
         if (status === "present") present++;
         else if (status === "absent") absent++;
         else if (status === "holiday") holiday++;
-    });
+    }
 
     const workingDays = present + absent;
     const percent = workingDays > 0
@@ -532,35 +575,102 @@ function getAttendanceStats(habit) {
     return { present, absent, holiday, percent };
 }
 
+function getAttendanceGoal(habit, stats) {
+    const target = safeZoneNumber(habit);
+    const today = getTodayKey();
+    let present = stats.present;
+    let workingDays = present + stats.absent;
+    const reached = () => workingDays > 0 && present * 100 >= target * workingDays;
+
+    if (reached()) return { days: 0, startsToday: false };
+
+    const { start, end } = getSession(habit);
+    const startsToday = today >= start && today <= end && getAttendanceStatus(habit, today) === "absent";
+    let days = 0;
+    for (const key of datesInRange(start > today ? start : today, end)) {
+        if ((key === today && !startsToday) || !isEligibleDay(habit, key)) continue;
+
+        days++;
+        present++;
+        // Turning today's absence into a presence does not add a working day.
+        if (key > today) workingDays++;
+        if (reached()) return { days, startsToday };
+    }
+
+    return { days: null, startsToday };
+}
+
+function selectSessionDate(habit) {
+    const { start, end } = getSession(habit);
+    const today = getTodayKey();
+    const key = today < start ? start : today > end ? end : today;
+    state.attendanceMonth = key.slice(0, 7);
+    state.selectedAttendanceDay = key <= today ? key : null;
+}
+
 function renderAttendance() {
     const habit = getAttendanceHabit();
     if (!habit) return;
 
-    const totalDays = daysInCurrentMonth();
+    const session = getSession(habit);
+    if (state.attendanceMonth < session.start.slice(0, 7) || state.attendanceMonth > session.end.slice(0, 7)) {
+        selectSessionDate(habit);
+    }
+    const month = parseKey(`${state.attendanceMonth}-01`);
+    const firstOfMonth = dateKey(month);
+    const lastOfMonth = dateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0));
+    const keys = [...datesInRange(
+        session.start > firstOfMonth ? session.start : firstOfMonth,
+        session.end < lastOfMonth ? session.end : lastOfMonth
+    )];
     const stats = getAttendanceStats(habit);
+    document.getElementById("sessionButtonValue").textContent = session.mode === "month"
+        ? "Current month" : session.mode === "custom" ? "Custom" : `${session.mode} mo`;
+    document.getElementById("openSession").title =
+        `${sessionDateLabel(session.start)} – ${sessionDateLabel(session.end)}`;
+    document.getElementById("attendanceSubtitle").textContent =
+        `Safe zone: ${safeZoneNumber(habit)}% · ${sessionDateLabel(session.start)} – ${sessionDateLabel(session.end)}`;
+    document.getElementById("attendanceMonth").textContent =
+        month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    document.getElementById("previousAttendanceMonth").disabled = firstOfMonth <= session.start;
+    document.getElementById("nextAttendanceMonth").disabled = lastOfMonth >= session.end;
 
     document.getElementById("attendancePresent").textContent = stats.present;
     document.getElementById("attendanceAbsent").textContent = stats.absent;
     document.getElementById("attendanceHoliday").textContent = stats.holiday;
     document.getElementById("attendancePercent").textContent = `${stats.percent}%`;
 
+    const goal = getAttendanceGoal(habit, stats);
+    const target = habit.safe === "90+" ? "90%+" : `${habit.safe}%`;
+    document.getElementById("attendanceGoal").textContent = goal.days === 0
+        ? `${target} safe zone reached`
+        : goal.days === null
+            ? `${target} safe zone out of reach this session`
+            : `${goal.days} consecutive working ${goal.days === 1 ? "day" : "days"} to reach ${target}`;
+    document.getElementById("attendanceGoalDetail").textContent = goal.days === 0
+        ? "Keep marking working days Present to stay on target."
+        : goal.days === null
+            ? "Even marking every remaining working day Present won’t reach the target."
+            : `Mark each working day Present, starting ${goal.startsToday ? "today" : "on the next working day"}. Holidays don’t count.`;
+
     const header = document.getElementById("attendanceHeaderRow");
     header.innerHTML = "<th>HABIT</th>";
 
-    for (let day = 1; day <= totalDays; day++) {
+    for (const key of keys) {
         const th = document.createElement("th");
-        th.textContent = day;
+        th.textContent = Number(key.slice(-2));
         header.appendChild(th);
     }
 
     const desktopDays = [];
     const mobileDays = [];
     const todayKey = getTodayKey();
-    for (const key of monthKeys(true)) {
+    for (const key of keys) {
         const future = key > todayKey;
         const today = key === todayKey;
 
-        const status = future ? "future" : getAttendanceStatus(habit, key);
+        const actualStatus = getAttendanceStatus(habit, key);
+        const status = future && actualStatus !== "holiday" ? "future" : actualStatus;
 
         let text;
 
@@ -588,6 +698,12 @@ function renderAttendance() {
 
 function renderAttendanceSelection() {
     const key = state.selectedAttendanceDay;
+    const habit = getAttendanceHabit();
+    const monthStart = `${state.attendanceMonth}-01`;
+    const sessionStart = getSession(habit).start;
+    const holidayDays = getHolidayWeekdays(habit, key ?? (sessionStart > monthStart ? sessionStart : monthStart));
+    document.getElementById("holidaySummary").textContent =
+        holidayDays.map(day => WEEKDAY_NAMES[day]).join(", ") || "No built-in holidays";
     document.getElementById("selectedDayText").textContent =
         key === getTodayKey() ? `Today · ${formatDate(key)}` : key ? formatDate(key) : "No day selected";
     document.querySelectorAll("[data-attendance-day]:not(:disabled)").forEach(button => {
@@ -671,11 +787,26 @@ function resetAllHabits() {
 }
 
 let pressTimer = null;
+let pressOrigin = null;
 let longPressTriggered = false;
+let pendingHabitTap = null;
+const doubleTapDelay = 350;
+
+function clearHabitTap() {
+    clearTimeout(pendingHabitTap?.timer);
+    pendingHabitTap = null;
+}
+
+function openHabitOptions(id) {
+    clearHabitTap();
+    state.activeActionHabitId = id;
+    renderHabits();
+    document.querySelector(".show-actions .action-btn")?.focus({ preventScroll: true });
+}
 
 document.addEventListener("pointerdown", event => {
     longPressTriggered = false;
-    if (event.button !== 0 || (event.pointerType === "touch" && matchMedia("(max-width: 600px)").matches)) return;
+    if (event.button !== 0 || !event.isPrimary) return;
 
     const row = event.target.closest("[data-habit-row]");
     if (!row) return;
@@ -685,23 +816,31 @@ document.addEventListener("pointerdown", event => {
     }
 
     const habitId = row.dataset.habitRow;
+    clearLongPress();
+    pressOrigin = { x: event.clientX, y: event.clientY, id: event.pointerId };
     row.classList.add("pressing");
 
-    clearTimeout(pressTimer);
     pressTimer = setTimeout(() => {
         longPressTriggered = true;
-        row.classList.remove("pressing");
-        state.activeActionHabitId = habitId;
-        renderHabits();
+        clearLongPress();
+        openHabitOptions(habitId);
     }, 500);
 });
 
 function clearLongPress() {
     clearTimeout(pressTimer);
+    pressOrigin = null;
     document.querySelectorAll(".habit-row.pressing").forEach(row => {
         row.classList.remove("pressing");
     });
 }
+
+document.addEventListener("pointermove", event => {
+    if (pressOrigin?.id === event.pointerId
+        && Math.hypot(event.clientX - pressOrigin.x, event.clientY - pressOrigin.y) > 10) {
+        clearLongPress();
+    }
+}, { passive: true });
 
 document.addEventListener("pointerup", clearLongPress);
 document.addEventListener("pointerleave", clearLongPress);
@@ -728,6 +867,15 @@ document.addEventListener("click", event => {
         longPressTriggered = false;
         return;
     }
+
+    const row = event.target.closest("[data-habit-row]");
+    const isRowTap = row && event.detail > 0
+        && !event.target.closest(".habit-actions-overlay, [data-complete], [data-habit-options]");
+    if (isRowTap && pendingHabitTap?.id === row.dataset.habitRow) {
+        openHabitOptions(row.dataset.habitRow);
+        return;
+    }
+    clearHabitTap();
 
     const pastButton = event.target.closest("[data-past-habit]");
     if (pastButton && state.openDay && state.openDay < getTodayKey()) {
@@ -763,9 +911,7 @@ document.addEventListener("click", event => {
 
     const optionsBtn = event.target.closest("[data-habit-options]");
     if (optionsBtn) {
-        state.activeActionHabitId = optionsBtn.dataset.habitOptions;
-        renderHabits();
-        document.querySelector(".show-actions .action-btn")?.focus();
+        openHabitOptions(optionsBtn.dataset.habitOptions);
         return;
     }
 
@@ -783,9 +929,18 @@ document.addEventListener("click", event => {
 
     const attendanceHabit = event.target.closest("[data-attendance]");
 
-    if (attendanceHabit) {
+    if (attendanceHabit && !isRowTap) {
         openAttendance(attendanceHabit.dataset.attendance);
         return;
+    }
+
+    if (isRowTap) {
+        const id = row.dataset.habitRow;
+        const timer = setTimeout(() => {
+            pendingHabitTap = null;
+            if (attendanceHabit) openAttendance(id);
+        }, doubleTapDelay);
+        pendingHabitTap = { id, timer };
     }
 
     const attendanceDay = event.target.closest("[data-attendance-day]");
@@ -844,12 +999,21 @@ document.getElementById("habitForm").addEventListener("submit", event => {
     const safe = document.getElementById("safeZone").value;
 
     if (!name || !time) return;
+    const mode = document.getElementById("habitSession").value;
+    if (safe !== "NA" && mode === "NA") return;
+    const startInput = document.getElementById("habitSessionStart");
+    const endInput = document.getElementById("habitSessionEnd");
+    const start = mode === "custom" ? startInput.value : getTodayKey();
+    if (mode === "custom" && !validateSessionDates(startInput, endInput)) return;
 
     const newHabit = {
         id: crypto.randomUUID(),
         name,
         time,
         safe,
+        ...(mode !== "NA" && {
+            session: { mode, start, end: mode === "custom" ? endInput.value : sessionEnd(start, Number(mode)) }
+        }),
         history: {},
         attendance: {}
     };
@@ -862,6 +1026,7 @@ document.getElementById("habitForm").addEventListener("submit", event => {
     event.target.reset();
     document.getElementById("habitTime").value = "07:30";
     document.getElementById("safeZone").value = "NA";
+    updateCreationSessionFields();
 
     document.getElementById("addHabitCard").classList.add("hidden");
 
@@ -875,7 +1040,7 @@ document.getElementById("closeAttendance").addEventListener(
     closeAttendance
 );
 
-document.querySelectorAll(".attendance-control").forEach(button => {
+document.querySelectorAll(".attendance-control[data-status]").forEach(button => {
     button.addEventListener("click", () => {
         const status = button.dataset.status;
         const habit = getAttendanceHabit();
@@ -888,6 +1053,126 @@ document.querySelectorAll(".attendance-control").forEach(button => {
 
         setAttendanceStatus(habit, day, status);
     });
+});
+
+function updateCreationSessionFields() {
+    const session = document.getElementById("habitSession");
+    const requiresSession = document.getElementById("safeZone").value !== "NA";
+    session.querySelector('option[value="NA"]').disabled = requiresSession;
+    if (requiresSession && session.value === "NA") session.value = "1";
+    const custom = session.value === "custom";
+    document.getElementById("habitSessionDates").classList.toggle("hidden", !custom);
+    document.getElementById("habitSessionStart").required = custom;
+    const end = document.getElementById("habitSessionEnd");
+    end.required = custom;
+    end.setCustomValidity("");
+}
+
+function validateSessionDates(start, end) {
+    end.setCustomValidity(end.value < start.value ? "End date must be on or after the start date." : "");
+    return end.reportValidity();
+}
+
+document.getElementById("habitSession").addEventListener("change", updateCreationSessionFields);
+document.getElementById("safeZone").addEventListener("change", updateCreationSessionFields);
+
+const sessionDialog = document.getElementById("sessionDialog");
+const attendanceSession = document.getElementById("attendanceSession");
+const attendanceStart = document.getElementById("attendanceSessionStart");
+const attendanceEnd = document.getElementById("attendanceSessionEnd");
+
+function updateSessionEnd() {
+    attendanceEnd.readOnly = attendanceSession.value !== "custom";
+    attendanceEnd.setCustomValidity("");
+    if (attendanceEnd.readOnly && attendanceStart.value) {
+        attendanceEnd.value = sessionEnd(attendanceStart.value, Number(attendanceSession.value));
+    }
+}
+
+document.getElementById("openSession").addEventListener("click", () => {
+    const session = getSession(getAttendanceHabit());
+    attendanceSession.value = session.mode === "month" ? "custom" : session.mode;
+    attendanceStart.value = session.start;
+    attendanceEnd.value = session.end;
+    updateSessionEnd();
+    sessionDialog.showModal();
+});
+attendanceSession.addEventListener("change", updateSessionEnd);
+attendanceStart.addEventListener("input", updateSessionEnd);
+
+for (const id of ["habitSessionStart", "habitSessionEnd", "attendanceSessionEnd"]) {
+    document.getElementById(id).addEventListener("input", event => {
+        const form = event.target.form;
+        form.querySelector(id.startsWith("habit") ? "#habitSessionEnd" : "#attendanceSessionEnd").setCustomValidity("");
+    });
+}
+
+document.getElementById("sessionForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const habit = getAttendanceHabit();
+    if (!habit || !validateSessionDates(attendanceStart, attendanceEnd)) return;
+    habit.session = { mode: attendanceSession.value, start: attendanceStart.value, end: attendanceEnd.value };
+    saveHabits();
+    selectSessionDate(habit);
+    renderAttendance();
+    sessionDialog.close();
+});
+
+function changeAttendanceMonth(offset) {
+    const month = parseKey(`${state.attendanceMonth}-01`);
+    month.setMonth(month.getMonth() + offset);
+    state.attendanceMonth = dateKey(month).slice(0, 7);
+    state.selectedAttendanceDay = null;
+    renderAttendance();
+    document.querySelector(".attendance-table-wrapper").scrollLeft = 0;
+}
+
+document.getElementById("previousAttendanceMonth").addEventListener("click", () => changeAttendanceMonth(-1));
+document.getElementById("nextAttendanceMonth").addEventListener("click", () => changeAttendanceMonth(1));
+
+const holidayDialog = document.getElementById("holidayDialog");
+const holidayWeekdays = document.getElementById("holidayWeekdays");
+const holidayForm = document.getElementById("holidayForm");
+
+function openHolidaySettings() {
+    const habit = getAttendanceHabit();
+    const days = getHolidayWeekdays(habit, state.selectedAttendanceDay ?? getTodayKey());
+    holidayForm.reset();
+    holidayWeekdays.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(day => `
+        <label>
+            <input type="checkbox" name="holidayDay" value="${day}" aria-label="${WEEKDAY_NAMES[day]}" ${days.includes(day) ? "checked" : ""}>
+            <span>${WEEKDAY_NAMES[day].slice(0, 3)}</span>
+        </label>
+    `).join("");
+    holidayDialog.showModal();
+}
+
+document.getElementById("openHolidaySettings").addEventListener("click", openHolidaySettings);
+document.getElementById("openDefaultHolidays").addEventListener("click", openHolidaySettings);
+
+holidayForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const habit = getAttendanceHabit();
+    if (!habit) return;
+    const form = new FormData(holidayForm);
+    const days = form.getAll("holidayDay").map(Number).sort((a, b) => a - b);
+    const scope = form.get("holidayScope");
+    if (scope === "primary") {
+        habit.primaryHolidays = days;
+        habit.holidayRules = [];
+        habit.primaryHolidayExceptions = {};
+    } else {
+        const { start, end } = getSession(habit);
+        habit.holidayRules ||= [];
+        habit.holidayRules.push(scope === "session" ? { start, end, days } : { start: getTodayKey(), days });
+    }
+    saveHabits();
+    renderAll();
+    holidayDialog.close();
+});
+
+document.querySelectorAll("[data-close-dialog]").forEach(button => {
+    button.addEventListener("click", () => button.closest("dialog").close());
 });
 
 document.getElementById("motivationButton").addEventListener("click", () => {

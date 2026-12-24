@@ -487,6 +487,7 @@ button { cursor: pointer; }
     overflow: hidden;
     user-select: none;
     -webkit-user-select: none;
+    touch-action: manipulation;
 }
 
 .habit-row:hover {
@@ -502,7 +503,7 @@ button { cursor: pointer; }
 .habit-actions-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(15, 19, 22, 0.94);
+    background: #000;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -578,7 +579,7 @@ button { cursor: pointer; }
     margin-bottom: 4px;
 }
 
-.habit-meta {
+.habit-options-hint {
     display: block;
     color: #777168;
     font-size: .82rem;
@@ -708,6 +709,100 @@ button { cursor: pointer; }
 }
 
 .attendance-summary strong { font-size: 1.3rem; }
+
+.attendance-goal {
+    background: #f8edcc;
+    border: 1px solid #ead7a0;
+    border-radius: 16px;
+    padding: 12px 15px;
+    min-width: 0;
+}
+
+.attendance-widgets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.attendance-header-actions,
+.attendance-calendar-nav,
+.dialog-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.attendance-calendar-nav,
+.dialog-heading { justify-content: space-between; }
+.attendance-calendar-nav { margin-bottom: 10px; }
+.attendance-calendar-nav button:disabled { opacity: .4; cursor: default; }
+.session-button span { display: block; margin-top: 3px; letter-spacing: normal; }
+.session-label { margin-top: 14px; }
+.session-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+}
+.session-dates input { display: block; width: 100%; min-width: 0; margin-top: 4px; }
+
+.settings-dialog {
+    inset: 0;
+    margin: auto;
+    width: min(440px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    padding: 18px;
+    color: var(--black);
+    background: rgba(255, 252, 244, .94);
+    backdrop-filter: blur(14px);
+    border: 1px solid white;
+    border-radius: 24px;
+    box-shadow: 0 18px 60px rgba(15, 19, 22, .25);
+}
+.settings-dialog::backdrop { background: rgba(15, 19, 22, .3); backdrop-filter: blur(4px); }
+.dialog-heading { margin-bottom: 14px; }
+.dialog-heading h2 { font-size: 1.2rem; }
+.dialog-heading .close-button { flex-shrink: 0; }
+.settings-dialog .save-habit { min-height: 44px; }
+.holiday-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    border: 0;
+}
+.holiday-weekdays label { position: relative; cursor: pointer; }
+.holiday-weekdays input { position: absolute; opacity: 0; }
+.holiday-weekdays span {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    background: #f3eee3;
+    border-radius: 999px;
+    font-size: .72rem;
+    font-weight: 800;
+}
+.holiday-weekdays input:checked + span { background: var(--holiday-purple); color: white; }
+.holiday-weekdays input:focus-visible + span { outline: 2px solid var(--black); }
+.holiday-scopes { border: 0; margin-top: 16px; font-size: .88rem; }
+.holiday-scopes legend { font-weight: 800; }
+.holiday-scopes label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+
+.holiday-settings-card {
+    text-align: left;
+    color: inherit;
+}
+
+.holiday-settings-card:hover { border-color: var(--yellow-dark); }
+
+.attendance-goal p,
+.holiday-settings-card span {
+    display: block;
+    color: #6e695f;
+    font-size: .86rem;
+    line-height: 1.4;
+    margin-top: 4px;
+}
 
 .attendance-table-wrapper {
     overflow-x: auto;
@@ -889,7 +984,7 @@ button { cursor: pointer; }
         background: white;
         font-size: 1.3rem;
     }
-    .hold-hint, .overlay-habit-title { display: none; }
+    .overlay-habit-title { display: none; }
     .habit-actions-overlay { justify-content: center; padding: 8px; }
     .overlay-buttons { gap: 6px; }
     .action-btn { min-height: 44px; min-width: 44px; padding-inline: 10px; }
@@ -899,6 +994,12 @@ button { cursor: pointer; }
     .close-button { width: 44px; height: 44px; }
     .field input, .field select, .habit-select-wrap select { min-height: 44px; font-size: 16px; }
     .attendance-summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    .attendance-card .card-heading { flex-direction: row; align-items: flex-start; gap: 8px; }
+    .attendance-header-actions { gap: 4px; flex-shrink: 0; }
+    .attendance-header-actions .session-button { padding-inline: 8px; }
+    .attendance-widgets { gap: 8px; }
+    .attendance-goal { padding: 10px; }
+    .attendance-control#openHolidaySettings { flex-basis: 100%; }
 
     .attendance-card { display: flex; flex-direction: column; }
     .attendance-table-wrapper { display: none; }
