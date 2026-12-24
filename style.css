@@ -294,52 +294,49 @@ button { cursor: pointer; }
 
 .week-line {
     position: relative;
-    height: 45px;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
-.week-track {
+.week-line::before {
+    content: "";
     position: absolute;
-    left: 8px;
-    right: 8px;
-    top: 20px;
+    inset-inline: calc(100% / 14);
+    top: 17px;
     height: 2px;
     background: #30363a;
 }
 
 .week-dot {
-    position: absolute;
-    top: 14px;
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 14px;
+    border: 0;
+    border-radius: 8px;
+    padding: 12px 0 6px;
+    background: transparent;
+    color: #a6a9a9;
+    font-size: .7rem;
+    letter-spacing: .12em;
+    font-weight: 800;
+}
+
+.week-dot::before {
+    content: "";
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    border: 0;
-    padding: 0;
-    transform: translateX(-50%);
     background: #f4f3ef;
 }
 
-.week-dot.completed { background: var(--yellow); }
-.week-dot.failed { background: #f7f6f2; }
-.week-dot.current {
-    width: 18px;
-    height: 18px;
-    top: 11px;
+.week-dot.completed::before { background: var(--yellow); }
+.week-dot.current::before {
     background: var(--yellow);
-    box-shadow: 0 0 0 9px rgba(245,201,40,.18);
+    box-shadow: 0 0 0 3px var(--yellow), 0 0 0 9px rgba(245,201,40,.18);
 }
-.week-dot.holiday { background: #555b5e; }
-
-.week-labels {
-    display: grid;
-    grid-template-columns: repeat(7,1fr);
-    color: #a6a9a9;
-    font-size: .7rem;
-    letter-spacing: .2em;
-    font-weight: 800;
-    margin-top: 6px;
-}
-
-.week-labels span { text-align: center; }
+.week-dot.holiday::before { background: #555b5e; }
 
 .week-help {
     color: #c0c1be;
@@ -368,6 +365,7 @@ button { cursor: pointer; }
 
 .pop-row {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 7px 0;
@@ -378,6 +376,16 @@ button { cursor: pointer; }
 .pop-row:last-child { border-bottom: 0; }
 .pop-done { color: var(--green); font-weight: 800; }
 .pop-pending { color: #c4c4c0; font-weight: 800; }
+
+.pop-toggle {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #f8f7f2;
+    font-weight: 800;
+}
 
 .habits-card {
     padding: 28px 28px 26px;
@@ -860,7 +868,7 @@ button { cursor: pointer; }
         padding: 16px 12px;
         border-radius: 22px;
     }
-    .week-dot::after { content: ""; position: absolute; width: 36px; height: 44px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    .day-popover { inset-inline: 12px; top: 70px; }
     .habit-row {
         grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
         grid-template-areas: "time complete options" "habit complete options";

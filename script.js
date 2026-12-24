@@ -317,20 +317,17 @@ function renderWeek() {
 
     const labels = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
-    document.getElementById("weekLabels").innerHTML =
-        labels.map(label => `<span>${label}</span>`).join("");
-
     const container = document.getElementById("weekDots");
     container.innerHTML = "";
 
     days.forEach((day, index) => {
         const key = dateKey(day);
-        const isToday = key === getTodayKey();
+        const isToday = key === dateKey(today);
         const eligibleHabits = getEligibleHabits(key);
         const holiday = state.habits.length > 0
             ? eligibleHabits.length === 0
             : isBuiltInHoliday(key);
-        const past = key < getTodayKey();
+        const past = key < dateKey(today);
         const fullDay = past && eligibleHabits.length > 0
             && eligibleHabits.every(habit => isDone(habit, key));
 
@@ -343,18 +340,21 @@ function renderWeek() {
 
         const dot = document.createElement("button");
         dot.className = `week-dot ${type}`;
-        dot.style.left = `${(index / 6) * 100}%`;
+        dot.type = "button";
+        dot.textContent = labels[index];
         dot.dataset.day = key;
 
         dot.title = holiday
             ? `${formatDate(key)} — Holiday`
             : isToday
                 ? "Today"
-                : formatDate(key);
+                : `${formatDate(key)}${fullDay ? " — Complete" : ""}`;
+        dot.setAttribute("aria-label", dot.title);
+        if (isToday) dot.setAttribute("aria-current", "date");
 
         dot.addEventListener("click", event => {
             event.stopPropagation();
-            if (type === "completed") {
+            if (state.openDay === key) {
                 closePopover();
                 return;
             }
@@ -367,7 +367,8 @@ function renderWeek() {
 
 function openDayPopover(key) {
     const popover = document.getElementById("dayPopover");
-    const isToday = key === getTodayKey();
+    const today = getTodayKey();
+    const isToday = key === today;
 
     let html = `
         <h4>${isToday ? "Today" : formatDate(key)}</h4>
@@ -384,13 +385,15 @@ function openDayPopover(key) {
         state.habits.forEach(habit => {
             const done = isDone(habit, key);
             const holiday = !isEligibleDay(habit, key);
+            const status = holiday ? "Holiday" : done ? "✓ done" : "not completed";
+            const canEdit = key < today && !holiday;
 
             html += `
                 <div class="pop-row">
                     <span>${escapeHtml(habit.name)}</span>
-                    <span class="${done ? "pop-done" : "pop-pending"}">
-                        ${holiday ? "Holiday" : done ? "✓ done" : "not completed"}
-                    </span>
+                    ${canEdit
+                        ? `<button type="button" class="pop-toggle ${done ? "pop-done" : ""}" data-past-habit="${habit.id}" aria-label="Completed: ${escapeHtml(habit.name)}" aria-pressed="${done}">${done ? "✓ Done" : "Mark done"}</button>`
+                        : `<span class="${done ? "pop-done" : "pop-pending"}">${status}</span>`}
                 </div>
             `;
         });
@@ -407,24 +410,23 @@ function closePopover() {
     state.openDay = null;
 }
 
-function toggleHabit(id) {
+function toggleHabit(id, key = getTodayKey()) {
     const habit = state.habits.find(h => h.id === id);
     if (!habit) return;
 
-    const today = getTodayKey();
-    const currentlyDone = isDone(habit, today);
+    const currentlyDone = isDone(habit, key);
 
     if (habit.safe !== "NA") {
-        setAttendanceStatus(habit, today, currentlyDone ? "absent" : "present");
+        setAttendanceStatus(habit, key, currentlyDone ? "absent" : "present");
     } else {
-        setDone(habit, today, !currentlyDone);
+        setDone(habit, key, !currentlyDone);
         saveHabits();
         renderAll();
     }
 
     const everythingDone =
         state.habits.length > 0 &&
-        state.habits.every(h => isDone(h, today));
+        key === getTodayKey() && state.habits.every(h => isDone(h, key));
 
     if (everythingDone) {
         showMotivation("Perfect day. Every task is complete. 🚀");
@@ -718,11 +720,21 @@ function renderAll() {
     renderHabits();
     renderWeek();
     renderAttendance();
+    if (state.openDay) openDayPopover(state.openDay);
 }
 
 document.addEventListener("click", event => {
     if (longPressTriggered) {
         longPressTriggered = false;
+        return;
+    }
+
+    const pastButton = event.target.closest("[data-past-habit]");
+    if (pastButton && state.openDay && state.openDay < getTodayKey()) {
+        toggleHabit(pastButton.dataset.pastHabit, state.openDay);
+        document.querySelectorAll("[data-past-habit]").forEach(button => {
+            if (button.dataset.pastHabit === pastButton.dataset.pastHabit) button.focus();
+        });
         return;
     }
 
