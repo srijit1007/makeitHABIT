@@ -176,8 +176,11 @@
                     <p id="attendanceGoalDetail"></p>
                 </div>
                 <button type="button" class="attendance-goal holiday-settings-card" id="openDefaultHolidays" aria-haspopup="dialog">
-                    <strong>Default holidays</strong>
-                    <span id="holidaySummary"></span>
+                    <span class="holiday-settings-copy">
+                        <strong>BUILT IN HOLIDAYS</strong>
+                        <span id="holidaySummary"></span>
+                    </span>
+                    <span class="habit-options-hint holiday-customize">Click<br>To<br>customize</span>
                 </button>
             </div>
 
@@ -205,7 +208,7 @@
                 <button class="attendance-control present" data-status="present">PRESENT</button>
                 <button class="attendance-control absent" data-status="absent">ABSENT</button>
                 <button class="attendance-control holiday" data-status="holiday">HOLIDAY</button>
-                <button type="button" class="attendance-control holiday" id="openHolidaySettings">BUILT-IN HOLIDAY</button>
+                <button type="button" class="attendance-control holiday" id="openBuiltInHolidays" aria-haspopup="dialog">Default Holidays</button>
                 <span class="selected-day-text" id="selectedDayText">No day selected</span>
             </div>
         </section>
@@ -239,15 +242,15 @@
 <dialog class="settings-dialog" id="holidayDialog" aria-labelledby="holidayDialogTitle">
     <form id="holidayForm">
         <div class="dialog-heading">
-            <h2 id="holidayDialogTitle">Built-in holidays</h2>
+            <h2 id="holidayDialogTitle">BUILT IN HOLIDAYS</h2>
             <button type="button" class="close-button" data-close-dialog aria-label="Close holiday settings">×</button>
         </div>
         <fieldset id="holidayWeekdays" class="holiday-weekdays" aria-label="Holiday weekdays"></fieldset>
-        <fieldset class="holiday-scopes">
+        <p id="builtInHolidayHelp" class="attendance-subtitle hidden">This will set default holidays for new sessions. Existing sessions and their holiday schedules stay unchanged</p>
+        <fieldset class="holiday-scopes" id="holidayScopes">
             <legend>Apply schedule</legend>
-            <label><input type="radio" name="holidayScope" value="today" checked> Make it the default from today</label>
-            <label><input type="radio" name="holidayScope" value="primary"> Make it the primary default for all dates</label>
-            <label><input type="radio" name="holidayScope" value="session"> Make it the default only for this session</label>
+            <label><input type="radio" name="holidayScope" value="onward" checked> <span id="holidayOnwardLabel">From the selected date to the end of this session</span></label>
+            <label><input type="radio" name="holidayScope" value="session"> Apply to the entire current session</label>
         </fieldset>
         <button class="save-habit" type="submit">SAVE HOLIDAYS</button>
     </form>

@@ -789,6 +789,10 @@ button { cursor: pointer; }
 .holiday-scopes label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 
 .holiday-settings-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
     text-align: left;
     color: inherit;
 }
@@ -796,12 +800,18 @@ button { cursor: pointer; }
 .holiday-settings-card:hover { border-color: var(--yellow-dark); }
 
 .attendance-goal p,
-.holiday-settings-card span {
+#holidaySummary {
     display: block;
     color: #6e695f;
     font-size: .86rem;
     line-height: 1.4;
     margin-top: 4px;
+}
+
+.holiday-customize {
+    flex-shrink: 0;
+    text-align: center;
+    line-height: 1.15;
 }
 
 .attendance-table-wrapper {
@@ -999,7 +1009,8 @@ button { cursor: pointer; }
     .attendance-header-actions .session-button { padding-inline: 8px; }
     .attendance-widgets { gap: 8px; }
     .attendance-goal { padding: 10px; }
-    .attendance-control#openHolidaySettings { flex-basis: 100%; }
+    .holiday-settings-copy { font-size: .8rem; overflow-wrap: anywhere; }
+    .holiday-customize { font-size: .68rem; }
 
     .attendance-card { display: flex; flex-direction: column; }
     .attendance-table-wrapper { display: none; }
@@ -1010,13 +1021,20 @@ button { cursor: pointer; }
     }
     .attendance-controls > span:first-child { display: none; }
     .attendance-control { flex: 1; min-height: 44px; padding-inline: 8px; }
+    #openBuiltInHolidays { flex: 1 0 100%; }
     .selected-day-text { order: -1; flex-basis: 100%; margin-left: 0; }
     .attendance-mobile-days {
         order: 2;
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 9px;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 6px 3px;
         margin-top: 16px;
+    }
+    .attendance-weekday {
+        text-align: center;
+        color: #6e695f;
+        font-size: .69rem;
+        font-weight: 800;
     }
     .attendance-mobile-days .attendance-day {
         display: grid;
@@ -1024,11 +1042,13 @@ button { cursor: pointer; }
         gap: 3px;
         width: 100%;
         min-height: 48px;
+        padding-inline: 0;
+        font-size: clamp(.5rem, 2.25vw, .65rem);
     }
     .attendance-mobile-days strong { font-size: .9rem; }
 }
 
-/* Attendance cells remain clickable on built-in Sunday/Monday holidays. */
+/* Past and current holiday cells remain selectable. */
 .attendance-day.holiday:not(:disabled) {
     cursor: pointer;
 }

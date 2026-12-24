@@ -1,5 +1,6 @@
 const STORAGE_KEY = "makeitFUN_habits_v3";
 const DEFAULT_HOLIDAYS = [0, 6];
+const BUILT_IN_HOLIDAYS_KEY = "makeitFUN_built_in_holidays";
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function getDefaultHabits() {
@@ -14,6 +15,7 @@ function getDefaultHabits() {
 
 let state = {
     habits: loadHabits(),
+    builtInHolidays: loadBuiltInHolidays(),
     view: "today",
     selectedHabitId: null,
     attendanceHabitId: null,
@@ -22,6 +24,16 @@ let state = {
     openDay: null,
     activeActionHabitId: null
 };
+
+function loadBuiltInHolidays() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(BUILT_IN_HOLIDAYS_KEY));
+        if (Array.isArray(saved) && saved.every(day => Number.isInteger(day) && day >= 0 && day <= 6)) return saved;
+    } catch {
+        // An unavailable or invalid preference falls back to weekends.
+    }
+    return DEFAULT_HOLIDAYS;
+}
 
 function loadHabits() {
     try {
@@ -66,10 +78,20 @@ function isBuiltInHoliday(key) {
 }
 
 function getHolidayWeekdays(habit, key) {
+    const session = habit.session;
+    const inSession = session && key >= session.start && key <= session.end;
     const rule = habit.holidayRules?.findLast(rule =>
         key >= rule.start && (!rule.end || key <= rule.end)
+        && (rule.sessionStart
+            ? !inSession || (rule.sessionStart === session.start && rule.end === session.end)
+            : !inSession || !session.builtInHolidays)
     );
-    return rule?.days ?? habit.primaryHolidays ?? DEFAULT_HOLIDAYS;
+    return rule?.days
+        ?? (inSession ? session.builtInHolidays : undefined)
+        ?? habit.primaryHolidays
+        ?? (inSession ? session.legacyBuiltInHolidays : undefined)
+        ?? habit.monthlyHolidayDefaults?.[key.slice(0, 7)]
+        ?? (key.slice(0, 7) < getTodayKey().slice(0, 7) ? DEFAULT_HOLIDAYS : state.builtInHolidays);
 }
 
 function getSession(habit) {
@@ -281,7 +303,11 @@ function renderHabits() {
         return;
     }
 
-    list.innerHTML = state.habits.map(habit => {
+    // The time input stores zero-padded, 24-hour values such as "06:30".
+    const habitsByTime = [...state.habits].sort((a, b) =>
+        (a.time || "24:00").localeCompare(b.time || "24:00")
+    );
+    list.innerHTML = habitsByTime.map(habit => {
         const holiday = habit.attendance?.[getTodayKey()] === "holiday";
         const done = isDone(habit);
         const completionClass = holiday ? "holiday" : done ? "done" : "";
@@ -663,7 +689,13 @@ function renderAttendance() {
     }
 
     const desktopDays = [];
-    const mobileDays = [];
+    const mobileDays = WEEKDAY_NAMES.map(day =>
+        `<span class="attendance-weekday" title="${day}">${day.slice(0, 3)}</span>`
+    );
+    const leadingDays = keys.length > 0 ? parseKey(keys[0]).getDay() : 0;
+    for (let i = 0; i < leadingDays; i++) {
+        mobileDays.push('<span aria-hidden="true"></span>');
+    }
     const todayKey = getTodayKey();
     for (const key of keys) {
         const future = key > todayKey;
@@ -1012,7 +1044,11 @@ document.getElementById("habitForm").addEventListener("submit", event => {
         time,
         safe,
         ...(mode !== "NA" && {
-            session: { mode, start, end: mode === "custom" ? endInput.value : sessionEnd(start, Number(mode)) }
+            session: {
+                mode, start,
+                end: mode === "custom" ? endInput.value : sessionEnd(start, Number(mode)),
+                builtInHolidays: state.builtInHolidays
+            }
         }),
         history: {},
         attendance: {}
@@ -1111,7 +1147,14 @@ document.getElementById("sessionForm").addEventListener("submit", event => {
     event.preventDefault();
     const habit = getAttendanceHabit();
     if (!habit || !validateSessionDates(attendanceStart, attendanceEnd)) return;
-    habit.session = { mode: attendanceSession.value, start: attendanceStart.value, end: attendanceEnd.value };
+    const previous = getSession(habit);
+    const start = attendanceStart.value;
+    const end = attendanceEnd.value;
+    const sameDates = start === previous.start && end === previous.end;
+    habit.session = {
+        ...(sameDates ? previous : { builtInHolidays: state.builtInHolidays }),
+        mode: attendanceSession.value, start, end
+    };
     saveHabits();
     selectSessionDate(habit);
     renderAttendance();
@@ -1133,11 +1176,25 @@ document.getElementById("nextAttendanceMonth").addEventListener("click", () => c
 const holidayDialog = document.getElementById("holidayDialog");
 const holidayWeekdays = document.getElementById("holidayWeekdays");
 const holidayForm = document.getElementById("holidayForm");
+let editingBuiltInHolidays = false;
 
-function openHolidaySettings() {
+function holidayEffectiveDate(habit) {
+    const { start, end } = getSession(habit);
+    const key = state.selectedAttendanceDay ?? getTodayKey();
+    return key < start ? start : key > end ? end : key;
+}
+
+function openHolidaySettings(builtIn) {
     const habit = getAttendanceHabit();
-    const days = getHolidayWeekdays(habit, state.selectedAttendanceDay ?? getTodayKey());
+    editingBuiltInHolidays = builtIn;
+    const effectiveDate = holidayEffectiveDate(habit);
+    const days = builtIn ? state.builtInHolidays : getHolidayWeekdays(habit, effectiveDate);
     holidayForm.reset();
+    document.getElementById("holidayDialogTitle").textContent = builtIn ? "Default Holidays" : "BUILT IN HOLIDAYS";
+    document.getElementById("holidayScopes").classList.toggle("hidden", builtIn);
+    document.getElementById("builtInHolidayHelp").classList.toggle("hidden", !builtIn);
+    document.getElementById("holidayOnwardLabel").textContent =
+        `From ${sessionDateLabel(effectiveDate)} to the end of this session`;
     holidayWeekdays.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(day => `
         <label>
             <input type="checkbox" name="holidayDay" value="${day}" aria-label="${WEEKDAY_NAMES[day]}" ${days.includes(day) ? "checked" : ""}>
@@ -1147,8 +1204,8 @@ function openHolidaySettings() {
     holidayDialog.showModal();
 }
 
-document.getElementById("openHolidaySettings").addEventListener("click", openHolidaySettings);
-document.getElementById("openDefaultHolidays").addEventListener("click", openHolidaySettings);
+document.getElementById("openDefaultHolidays").addEventListener("click", () => openHolidaySettings(false));
+document.getElementById("openBuiltInHolidays").addEventListener("click", () => openHolidaySettings(true));
 
 holidayForm.addEventListener("submit", event => {
     event.preventDefault();
@@ -1156,17 +1213,29 @@ holidayForm.addEventListener("submit", event => {
     if (!habit) return;
     const form = new FormData(holidayForm);
     const days = form.getAll("holidayDay").map(Number).sort((a, b) => a - b);
-    const scope = form.get("holidayScope");
-    if (scope === "primary") {
-        habit.primaryHolidays = days;
-        habit.holidayRules = [];
-        habit.primaryHolidayExceptions = {};
+    if (editingBuiltInHolidays) {
+        const month = getTodayKey().slice(0, 7);
+        for (const existing of state.habits) {
+            existing.monthlyHolidayDefaults ||= {};
+            existing.monthlyHolidayDefaults[month] ??= state.builtInHolidays;
+            if (existing.session) {
+                if (!existing.session.builtInHolidays) existing.session.legacyBuiltInHolidays ??= state.builtInHolidays;
+            }
+        }
+        saveHabits();
+        localStorage.setItem(BUILT_IN_HOLIDAYS_KEY, JSON.stringify(days));
+        state.builtInHolidays = days;
     } else {
         const { start, end } = getSession(habit);
         habit.holidayRules ||= [];
-        habit.holidayRules.push(scope === "session" ? { start, end, days } : { start: getTodayKey(), days });
+        habit.holidayRules.push({
+            start: form.get("holidayScope") === "session" ? start : holidayEffectiveDate(habit),
+            sessionStart: start,
+            end,
+            days
+        });
+        saveHabits();
     }
-    saveHabits();
     renderAll();
     holidayDialog.close();
 });
