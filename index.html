@@ -13,7 +13,7 @@
         <h1 class="logo">
             <img src="makeitfun-logo.png" alt="MAKEitfun — Make consistency feel less like work.">
         </h1>
-        <button class="motivation-button" id="motivationButton" title="Get motivation">🐦</button>
+        <button type="button" class="motivation-button" id="motivationButton" aria-label="Get a motivational quote" aria-haspopup="dialog" title="Get motivation"></button>
     </header>
 
     <div class="motivation-toast" id="motivationToast"></div>
@@ -254,6 +254,12 @@
         </fieldset>
         <button class="save-habit" type="submit">SAVE HOLIDAYS</button>
     </form>
+</dialog>
+<dialog class="quote-dialog" id="quoteDialog" aria-labelledby="motivationQuote">
+    <div class="quote-frame">
+        <button type="button" class="quote-close" id="closeQuote" aria-label="Close quote" autofocus>×</button>
+        <blockquote id="motivationQuote"></blockquote>
+    </div>
 </dialog>
 <script src="script.js"></script>
 </body>

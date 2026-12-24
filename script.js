@@ -762,7 +762,17 @@ const motivations = [
     "One completed task is better than ten unfinished plans.",
     "Don't break the chain.",
     "Future you is watching what you do today.",
-    "A little progress every day adds up."
+    "A little progress every day adds up.",
+    "Start with what you can do in the next two minutes.",
+    "A missed day is a pause, not a restart.",
+    "Make the first step easy enough to take on a busy day.",
+    "You can show up before you feel ready.",
+    "A small effort still counts on a hard day.",
+    "Give yourself credit for what you finished, not just what's left.",
+    "If the plan feels too big, shrink the task, not the goal.",
+    "One good choice can change the direction of your day.",
+    "Build a routine you can come back to.",
+    "The best streak is the one you start again."
 ];
 
 function showMotivation(message) {
@@ -1244,9 +1254,327 @@ document.querySelectorAll("[data-close-dialog]").forEach(button => {
     button.addEventListener("click", () => button.closest("dialog").close());
 });
 
-document.getElementById("motivationButton").addEventListener("click", () => {
-    const index = Math.floor(Math.random() * motivations.length);
-    showMotivation(motivations[index]);
+const motivationButton = document.getElementById("motivationButton");
+const quoteDialog = document.getElementById("quoteDialog");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const quotePalettes = [
+    ["#fff0a8", "#c67c17", "#402600"],
+    ["#e9dbff", "#8854c7", "#38215c"],
+    ["#c9f4dc", "#28896c", "#153d35"],
+    ["#ffdae5", "#c14572", "#5c203a"],
+    ["#d8efff", "#387bc1", "#17385f"]
+];
+
+const birdLayer = document.createElement("div");
+const birdStage = document.createElement("div");
+const birdVideo = document.createElement("video");
+const birdCanvas = document.createElement("canvas");
+const birdPoster = document.createElement("img");
+birdLayer.className = "bird-flight-layer";
+birdLayer.setAttribute("aria-hidden", "true");
+birdStage.className = "bird-flight-stage";
+birdVideo.preload = "auto";
+birdVideo.muted = true;
+birdVideo.playsInline = true;
+birdVideo.setAttribute("muted", "");
+birdVideo.setAttribute("playsinline", "");
+birdVideo.className = "bird-flight-decoder";
+birdCanvas.hidden = true;
+birdPoster.src = "bird-logo-frame.png";
+birdPoster.alt = "";
+birdStage.append(birdVideo, birdCanvas, birdPoster);
+birdLayer.append(birdStage);
+document.body.append(birdLayer);
+
+const birdPixels = document.createElement("canvas");
+const birdReader = birdPixels.getContext("2d", { willReadFrequently: true });
+const birdOutput = birdCanvas.getContext("2d");
+const canPlayMaskMp4 = Boolean(
+    birdVideo.canPlayType('video/mp4; codecs="avc1.64001f"')
+    || birdVideo.canPlayType('video/mp4; codecs="avc1.42E01E"')
+);
+const prefersWebm = Boolean(birdVideo.canPlayType('video/webm; codecs="vp9"'));
+let useMaskFallback = !prefersWebm && canPlayMaskMp4;
+let alphaChecked = false;
+let sourceAttemptId = 0;
+let isPlaying = false;
+let quoteShown = false;
+let flightFrame = null;
+let flightWatchdog = null;
+let lastFrameTime = -1;
+let cancelBirdFlight = null;
+
+function randomItem(items) {
+    return items[Math.floor(Math.random() * items.length)];
+}
+
+function smoothstep(t) {
+    const x = Math.min(1, Math.max(0, t));
+    return x * x * (3 - 2 * x);
+}
+
+function showQuote() {
+    const [paper, accent, ink] = randomItem(quotePalettes);
+    quoteDialog.style.setProperty("--quote-paper", paper);
+    quoteDialog.style.setProperty("--quote-accent", accent);
+    quoteDialog.style.setProperty("--quote-ink", ink);
+    document.getElementById("motivationQuote").textContent = randomItem(motivations);
+    quoteDialog.showModal();
+}
+
+function showBirdLayerTop() {
+    if (typeof birdLayer.showPopover !== "function") return;
+    try {
+        if (!birdLayer.hasAttribute("popover")) birdLayer.setAttribute("popover", "manual");
+        if (birdLayer.matches(":popover-open")) birdLayer.hidePopover();
+        birdLayer.showPopover();
+    } catch {
+        birdLayer.removeAttribute("popover");
+        // Older browsers fall back to fixed z-index positioning.
+    }
+}
+
+function hideBirdLayerTop() {
+    if (typeof birdLayer.hidePopover === "function") {
+        try {
+            if (birdLayer.matches(":popover-open")) birdLayer.hidePopover();
+        } catch {
+            // Ignore unsupported :popover-open selector.
+        }
+    }
+    // Remove popover while idle so UA [popover]:not(:popover-open) never sets display: none.
+    birdLayer.removeAttribute("popover");
+}
+
+function positionBirdStage() {
+    const { left, top, width, height } = motivationButton.getBoundingClientRect();
+    const stageW = birdStage.offsetWidth || 1;
+    const stageH = birdStage.offsetHeight || 1;
+    // The first-frame bird and the matching landing frame share this anchor.
+    const tx = left + width / 2 - stageW * 0.786;
+    const ty = top + height / 2 - stageH * 0.296;
+    let glideX = 0;
+    if (isPlaying) {
+        const t = birdVideo.currentTime || 0;
+        const maxShift = Math.max(0, Math.min(280, tx - 24));
+        if (t > 0.9 && t < 4.0) {
+            glideX = -maxShift * smoothstep((t - 0.9) / 3.1);
+        } else if (t >= 4.0 && t < 8.8) {
+            glideX = -maxShift * (1 - smoothstep((t - 4.0) / 4.8));
+        }
+    }
+    birdStage.style.transform = `translate3d(${tx + glideX}px, ${ty}px, 0)`;
+}
+
+function showBirdSurface() {
+    birdVideo.classList.toggle("bird-flight-decoder", useMaskFallback);
+    birdCanvas.hidden = !useMaskFallback;
+    birdPoster.hidden = true;
+}
+
+function showBirdPoster() {
+    birdVideo.classList.add("bird-flight-decoder");
+    birdCanvas.hidden = true;
+    birdPoster.hidden = false;
+}
+
+function drawPackedBirdFrame() {
+    if (!birdVideo.videoWidth || !birdVideo.videoHeight) return;
+    const width = birdVideo.videoWidth;
+    const height = birdVideo.videoHeight / 2;
+    if (birdPixels.width !== width || birdPixels.height !== height * 2) {
+        birdPixels.width = birdCanvas.width = width;
+        birdPixels.height = height * 2;
+        birdCanvas.height = height;
+    }
+    birdReader.drawImage(birdVideo, 0, 0);
+    const frameData = birdReader.getImageData(0, 0, width, height);
+    const mask = birdReader.getImageData(0, height, width, height).data;
+    // Some decoders expose video-range black (around 16–22) instead of zero.
+    // The mask's upper-left pixel is clear in every frame of this clip.
+    const black = mask[0] + 4;
+    let white = black;
+    for (let pixel = 0; pixel < mask.length && white < 255; pixel += 4) {
+        white = Math.max(white, mask[pixel]);
+    }
+    const alphaScale = 255 / Math.max(1, white - 4 - black);
+    for (let alpha = 3; alpha < frameData.data.length; alpha += 4) {
+        frameData.data[alpha] = (mask[alpha - 3] - black) * alphaScale;
+    }
+    birdOutput.putImageData(frameData, 0, 0);
+}
+
+function loadBirdSource(fallback) {
+    sourceAttemptId++;
+    useMaskFallback = fallback;
+    lastFrameTime = -1;
+    showBirdPoster();
+    birdVideo.src = fallback ? "bird-flight-mask.mp4" : "bird-flight.webm";
+    birdVideo.load();
+}
+
+function checkWebmAlpha() {
+    if (useMaskFallback || alphaChecked || birdVideo.readyState < 2) return true;
+    alphaChecked = true;
+    try {
+        birdReader.drawImage(birdVideo, 0, 0, 1, 1, 0, 0, 1, 1);
+        if (birdReader.getImageData(0, 0, 1, 1).data[3] === 255 && canPlayMaskMp4) {
+            const resumePlay = isPlaying;
+            loadBirdSource(true);
+            if (resumePlay) startBirdPlayback(sourceAttemptId);
+            return false;
+        }
+    } catch (error) {
+        // Local file URLs can block pixel reads even when native alpha playback works.
+        if (error.name !== "SecurityError") return true;
+    }
+    return true;
+}
+
+function revealQuote() {
+    if (quoteShown) return;
+    quoteShown = true;
+    showQuote();
+    if (isPlaying) showBirdLayerTop();
+}
+
+function resetBirdToLogo(show) {
+    clearTimeout(flightWatchdog);
+    cancelAnimationFrame(flightFrame);
+    flightFrame = null;
+    birdVideo.pause();
+    isPlaying = false;
+    cancelBirdFlight = null;
+    birdLayer.classList.remove("is-playing");
+    motivationButton.classList.remove("is-playing");
+    showBirdPoster();
+    hideBirdLayerTop();
+    positionBirdStage();
+    if (birdVideo.readyState >= 1) {
+        try {
+            birdVideo.currentTime = 0;
+        } catch {
+            // The poster remains visible while the decoder resets.
+        }
+    }
+    if (show) revealQuote();
+    quoteShown = false;
+}
+
+function startBirdPlayback(attemptId) {
+    clearTimeout(flightWatchdog);
+    flightWatchdog = setTimeout(() => {
+        if (isPlaying) resetBirdToLogo(true);
+    }, 8000);
+    birdVideo.play().catch(error => {
+        if (!isPlaying || attemptId !== sourceAttemptId || error.name === "AbortError") return;
+        if (!useMaskFallback && canPlayMaskMp4) {
+            loadBirdSource(true);
+            startBirdPlayback(sourceAttemptId);
+        } else {
+            resetBirdToLogo(true);
+        }
+    });
+}
+
+function animateBirdFlight() {
+    if (!isPlaying) return;
+    if (reducedMotion.matches) {
+        resetBirdToLogo(true);
+        return;
+    }
+    positionBirdStage();
+    if (birdVideo.readyState >= 2 && birdVideo.currentTime !== lastFrameTime) {
+        lastFrameTime = birdVideo.currentTime;
+        try {
+            if (useMaskFallback) drawPackedBirdFrame();
+            else if (!checkWebmAlpha()) {
+                if (isPlaying) flightFrame = requestAnimationFrame(animateBirdFlight);
+                return;
+            }
+        } catch {
+            resetBirdToLogo(true);
+            return;
+        }
+        showBirdSurface();
+        if (birdVideo.currentTime >= 4.5) revealQuote();
+    }
+    flightFrame = requestAnimationFrame(animateBirdFlight);
+}
+
+function playBirdFlight() {
+    if (isPlaying || quoteDialog.open) return;
+    if (reducedMotion.matches) {
+        showQuote();
+        return;
+    }
+
+    isPlaying = true;
+    quoteShown = false;
+    lastFrameTime = -1;
+    cancelBirdFlight = () => resetBirdToLogo(false);
+    birdLayer.classList.add("is-playing");
+    motivationButton.classList.add("is-playing");
+    showBirdLayerTop();
+
+    if (!birdVideo.getAttribute("src")) {
+        loadBirdSource(!prefersWebm && canPlayMaskMp4);
+    } else if (birdVideo.ended || birdVideo.currentTime > 0) {
+        birdVideo.currentTime = 0;
+    }
+
+    positionBirdStage();
+    startBirdPlayback(sourceAttemptId);
+    flightFrame = requestAnimationFrame(animateBirdFlight);
+}
+
+function handleBirdVideoUpdate() {
+    positionBirdStage();
+    if (!isPlaying) return;
+    clearTimeout(flightWatchdog);
+    flightWatchdog = setTimeout(() => {
+        if (isPlaying) resetBirdToLogo(true);
+    }, 8000);
+    if (!useMaskFallback && birdVideo.readyState >= 2) {
+        if (!checkWebmAlpha()) return;
+    }
+    if (birdVideo.currentTime >= 4.5) revealQuote();
+}
+
+birdVideo.addEventListener("loadeddata", handleBirdVideoUpdate);
+birdVideo.addEventListener("playing", handleBirdVideoUpdate);
+birdVideo.addEventListener("timeupdate", handleBirdVideoUpdate);
+birdVideo.addEventListener("ended", () => {
+    if (isPlaying) resetBirdToLogo(true);
+});
+birdVideo.addEventListener("error", () => {
+    if (!useMaskFallback && canPlayMaskMp4) {
+        const resumePlay = isPlaying;
+        loadBirdSource(true);
+        if (resumePlay) startBirdPlayback(sourceAttemptId);
+    } else if (isPlaying) {
+        resetBirdToLogo(true);
+    }
+});
+
+window.addEventListener("resize", positionBirdStage);
+window.addEventListener("scroll", positionBirdStage, { passive: true });
+positionBirdStage();
+if (!reducedMotion.matches) loadBirdSource(useMaskFallback);
+
+motivationButton.addEventListener("click", playBirdFlight);
+document.getElementById("closeQuote").addEventListener("click", () => quoteDialog.close());
+quoteDialog.addEventListener("click", event => {
+    if (event.target === quoteDialog) quoteDialog.close();
+});
+document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (quoteDialog.open) {
+        event.preventDefault();
+        quoteDialog.close();
+    } else {
+        cancelBirdFlight?.();
+    }
 });
 
 renderAll();
