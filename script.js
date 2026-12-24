@@ -249,6 +249,8 @@ function renderHabits() {
         const done = isDone(habit);
         const completionClass = holiday ? "holiday" : done ? "done" : "";
         const hasSafeZone = habit.safe !== "NA";
+        const mainTag = hasSafeZone ? "button" : "div";
+        const completionLabel = holiday ? "Holiday — mark absent" : done ? "Mark incomplete" : "Mark done";
         const showActions = state.activeActionHabitId === habit.id;
 
         const safeTag = hasSafeZone ? `
@@ -262,35 +264,37 @@ function renderHabits() {
                  data-habit-row="${habit.id}">
                 <div class="habit-time">${formatTime(habit.time)}</div>
 
-                <div class="habit-main ${hasSafeZone ? "clickable-habit" : ""}"
-                     ${hasSafeZone ? `data-attendance="${habit.id}"` : ""}>
-                    <div class="habit-name">
+                <${mainTag} class="habit-main ${hasSafeZone ? "clickable-habit" : ""}"
+                     ${hasSafeZone ? `type="button" data-attendance="${habit.id}"` : ""}>
+                    <span class="habit-name">
                         ${escapeHtml(habit.name)} ${safeTag}
-                    </div>
+                    </span>
 
-                    <div class="habit-meta">
-                        ${holiday ? "Holiday · counts as complete" : done ? "Completed today" : `Complete by ${formatTime(habit.time)}`} · Hold for options
-                    </div>
+                    <span class="habit-meta">
+                        ${holiday ? "Holiday · counts as complete" : done ? "Completed today" : `Complete by ${formatTime(habit.time)}`}<span class="hold-hint"> · Hold for options</span>
+                    </span>
 
                     ${hasSafeZone ? `
-                        <div class="attendance-hint">
-                            Click to open attendance
-                        </div>
+                        <span class="attendance-hint">Open attendance</span>
                     ` : ""}
-                </div>
+                </${mainTag}>
 
                 <button class="complete-button ${completionClass}"
                         data-complete="${habit.id}"
-                        title="${holiday ? "Holiday — mark absent" : done ? "Mark incomplete" : "Mark done"}">
+                        aria-label="${completionLabel}: ${escapeHtml(habit.name)}"
+                        title="${completionLabel}">
                     ${done ? "✓" : "○"}
                 </button>
+
+                <button type="button" class="habit-options" data-habit-options="${habit.id}"
+                        aria-label="Options for ${escapeHtml(habit.name)}">⋯</button>
 
                 <div class="habit-actions-overlay">
                     <span class="overlay-habit-title">${escapeHtml(habit.name)}</span>
                     <div class="overlay-buttons">
                         <button class="action-btn reset-habit" data-reset-habit="${habit.id}">RESET</button>
                         <button class="action-btn delete-habit" data-delete-habit="${habit.id}">DELETE</button>
-                        <button class="action-btn cancel-action" data-cancel-action="${habit.id}">✕</button>
+                        <button class="action-btn cancel-action" data-cancel-action="${habit.id}" aria-label="Close habit options">✕</button>
                     </div>
                 </div>
             </div>
@@ -668,15 +672,17 @@ let pressTimer = null;
 let longPressTriggered = false;
 
 document.addEventListener("pointerdown", event => {
+    longPressTriggered = false;
+    if (event.button !== 0 || (event.pointerType === "touch" && matchMedia("(max-width: 600px)").matches)) return;
+
     const row = event.target.closest("[data-habit-row]");
     if (!row) return;
 
-    if (event.target.closest(".habit-actions-overlay") || event.target.closest("[data-complete]")) {
+    if (event.target.closest(".habit-actions-overlay, [data-complete], [data-habit-options]")) {
         return;
     }
 
     const habitId = row.dataset.habitRow;
-    longPressTriggered = false;
     row.classList.add("pressing");
 
     clearTimeout(pressTimer);
@@ -734,8 +740,20 @@ document.addEventListener("click", event => {
 
     const cancelBtn = event.target.closest("[data-cancel-action]");
     if (cancelBtn) {
+        const row = cancelBtn.closest("[data-habit-row]");
         state.activeActionHabitId = null;
         renderHabits();
+        const options = Array.from(document.querySelectorAll("[data-habit-options]"))
+            .find(button => button.dataset.habitOptions === row.dataset.habitRow);
+        options?.focus();
+        return;
+    }
+
+    const optionsBtn = event.target.closest("[data-habit-options]");
+    if (optionsBtn) {
+        state.activeActionHabitId = optionsBtn.dataset.habitOptions;
+        renderHabits();
+        document.querySelector(".show-actions .action-btn")?.focus();
         return;
     }
 

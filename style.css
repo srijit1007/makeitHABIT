@@ -500,6 +500,7 @@ button { cursor: pointer; }
     justify-content: space-between;
     padding: 0 20px;
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
     transition: opacity 0.2s ease;
     z-index: 5;
@@ -508,6 +509,7 @@ button { cursor: pointer; }
 
 .habit-row.show-actions .habit-actions-overlay {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
 }
 
@@ -562,12 +564,14 @@ button { cursor: pointer; }
 }
 
 .habit-name {
+    display: block;
     font-size: 1rem;
     font-weight: 800;
     margin-bottom: 4px;
 }
 
 .habit-meta {
+    display: block;
     color: #777168;
     font-size: .82rem;
 }
@@ -611,8 +615,15 @@ button { cursor: pointer; }
 }
 
 .clickable-habit {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
     cursor: pointer;
 }
+
+.habit-options { display: none; }
 
 .clickable-habit:hover .habit-name {
     text-decoration: underline;
@@ -621,6 +632,7 @@ button { cursor: pointer; }
 }
 
 .attendance-hint {
+    display: block;
     margin-top: 5px;
     color: #a07b00;
     font-size: .66rem;
@@ -831,29 +843,64 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 600px) {
-    .app-shell { width: 94%; }
+    .app-shell { width: calc(100% - 24px); padding: 16px 0 28px; }
     .dashboard, .left-column { grid-template-columns: minmax(0, 1fr); }
-    .topbar { align-items: flex-start; }
-    .motivation-button { width: 50px; height: 50px; }
-    .dial-card { padding: 22px 17px; }
+    .dashboard { margin-top: 16px; }
+    .dashboard, .left-column { gap: 12px; }
+    .topbar { min-height: 0; }
+    .motivation-button { width: 44px; height: 44px; font-size: 1.3rem; }
+    .motivation-toast { inset: 12px 12px auto; margin-inline: auto; }
+    .dial-card { min-height: 0; padding: 16px 12px; }
+    .dial { --dial-size: min(220px, 63vw); margin-bottom: 12px; }
+    .dial-progress::after { inset: 14px; }
+    .dial-inner { width: calc(var(--dial-size) - 36px); height: calc(var(--dial-size) - 36px); }
+    .view-switch { max-width: 100%; }
+    .view-btn { min-height: 44px; padding-inline: clamp(9px, 4vw, 20px); }
     .week-card, .habits-card, .add-habit-card, .attendance-card {
-        padding: 22px 16px;
+        padding: 16px 12px;
+        border-radius: 22px;
     }
+    .week-dot::after { content: ""; position: absolute; width: 36px; height: 44px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
     .habit-row {
-        grid-template-columns: 75px 1fr 38px;
+        grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+        grid-template-areas: "time complete options" "habit complete options";
+        gap: 4px 6px;
+        padding: 10px;
     }
+    .habit-time { grid-area: time; align-self: end; }
+    .habit-main { grid-area: habit; align-self: start; overflow-wrap: anywhere; }
+    .complete-button { grid-area: complete; width: 44px; height: 44px; }
+    .habit-options {
+        grid-area: options;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: white;
+        font-size: 1.3rem;
+    }
+    .hold-hint, .overlay-habit-title { display: none; }
+    .habit-actions-overlay { justify-content: center; padding: 8px; }
+    .overlay-buttons { gap: 6px; }
+    .action-btn { min-height: 44px; min-width: 44px; padding-inline: 10px; }
     .card-heading { flex-direction: column; }
-    .header-actions { align-self: flex-start; }
-    .attendance-summary { grid-template-columns: repeat(2,1fr); }
+    .header-actions { align-self: flex-start; flex-wrap: wrap; }
+    .header-actions button, .save-habit { min-height: 44px; }
+    .close-button { width: 44px; height: 44px; }
+    .field input, .field select, .habit-select-wrap select { min-height: 44px; font-size: 16px; }
+    .attendance-summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 
     .attendance-card { display: flex; flex-direction: column; }
     .attendance-table-wrapper { display: none; }
     .attendance-controls {
         order: 1;
         margin-top: 0;
+        gap: 6px;
     }
     .attendance-controls > span:first-child { display: none; }
-    .attendance-control { min-height: 44px; }
+    .attendance-control { flex: 1; min-height: 44px; padding-inline: 8px; }
     .selected-day-text { order: -1; flex-basis: 100%; margin-left: 0; }
     .attendance-mobile-days {
         order: 2;
