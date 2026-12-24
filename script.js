@@ -119,30 +119,24 @@ function getEligibleHabits(key) {
 
 
 function getMonthFullDayStats() {
-    const today = getTodayKey();
-    let total = 0;
+    const total = daysInCurrentMonth();
     let done = 0;
 
-    for (const key of monthKeys(true)) {
+    for (const key of monthKeys()) {
         const eligibleHabits = getEligibleHabits(key);
-        if (eligibleHabits.length === 0) continue;
-
-        total++;
-        if (key <= today && eligibleHabits.every(habit => isDone(habit, key))) done++;
+        if (eligibleHabits.length > 0 && eligibleHabits.every(habit => isDone(habit, key))) done++;
     }
 
-    const percent = total > 0 ? Math.round(done / total * 100) : 0;
+    const percent = Math.round(done / total * 100);
     return { done, total, percent };
 }
 
 
 
 function getHabitMonthStats(habit) {
-    const today = getTodayKey();
-    const keys = monthKeys(true).filter(key => isEligibleDay(habit, key));
-    const done = keys.filter(key => key <= today && isDone(habit, key)).length;
-    const total = keys.length;
-    const percent = total > 0 ? Math.round(done / total * 100) : 0;
+    const total = daysInCurrentMonth();
+    const done = monthKeys().filter(key => isEligibleDay(habit, key) && isDone(habit, key)).length;
+    const percent = Math.round(done / total * 100);
 
     return { done, total, percent };
 }
