@@ -14,6 +14,7 @@ let state = {
     habits: loadHabits(),
     view: "today",
     selectedHabitId: null,
+    attendanceHabitId: null,
     selectedAttendanceDay: null,
     openDay: null,
     activeActionHabitId: null
@@ -62,14 +63,20 @@ function isBuiltInHoliday(key) {
     return day === 0 || day === 1; // Sunday + Monday are initially holidays
 }
 
-function isEligibleDay(key) {
-    return !isBuiltInHoliday(key);
+function isEligibleDay(habit, key) {
+    return getAttendanceStatus(habit, key) !== "holiday";
 }
 
+
 function daysInCurrentMonth() {
-    // makeitFUN uses a consistent 30-day tracking month.
-    return 30;
+    const now = new Date();
+    return new Date(
+        now.getFullYear(),
+        now.getMonth() + 1,
+        0
+    ).getDate();
 }
+
 
 function monthKeys(includeFuture = false) {
     const now = new Date();
@@ -84,7 +91,7 @@ function monthKeys(includeFuture = false) {
 }
 
 function isDone(habit, key = getTodayKey()) {
-    return Boolean(habit.history && habit.history[key]);
+    return habit.attendance?.[key] !== "holiday" && Boolean(habit.history?.[key]);
 }
 
 function setDone(habit, key, value) {
@@ -106,30 +113,40 @@ function getTodayStats() {
     return { done, total, percent };
 }
 
-function isFullCompletedDay(key) {
-    if (!isEligibleDay(key)) return false;
-    if (state.habits.length === 0) return false;
-    return state.habits.every(habit => isDone(habit, key));
+function getEligibleHabits(key) {
+    return state.habits.filter(habit => isEligibleDay(habit, key));
 }
+
 
 function getMonthFullDayStats() {
-    // Month view always uses a fixed 30-day denominator.
-    const keys = monthKeys(false);
-    const completedDays = keys.filter(isFullCompletedDay);
-    const total = 30;
-    const done = completedDays.length;
-    const percent = Math.round(done / total * 100);
+    const today = getTodayKey();
+    let total = 0;
+    let done = 0;
+
+    for (const key of monthKeys(true)) {
+        const eligibleHabits = getEligibleHabits(key);
+        if (eligibleHabits.length === 0) continue;
+
+        total++;
+        if (key <= today && eligibleHabits.every(habit => isDone(habit, key))) done++;
+    }
+
+    const percent = total > 0 ? Math.round(done / total * 100) : 0;
     return { done, total, percent };
 }
 
+
+
 function getHabitMonthStats(habit) {
-    // Habit view also always uses 30 days.
-    const keys = monthKeys(false);
-    const done = keys.filter(key => isDone(habit, key) && isEligibleDay(key)).length;
-    const total = 30;
-    const percent = Math.round(done / total * 100);
+    const today = getTodayKey();
+    const keys = monthKeys(true).filter(key => isEligibleDay(habit, key));
+    const done = keys.filter(key => key <= today && isDone(habit, key)).length;
+    const total = keys.length;
+    const percent = total > 0 ? Math.round(done / total * 100) : 0;
+
     return { done, total, percent };
 }
+
 
 function renderDial() {
     let percent = 0;
@@ -309,16 +326,19 @@ function renderWeek() {
     days.forEach((day, index) => {
         const key = dateKey(day);
         const isToday = key === getTodayKey();
-        const holiday = isBuiltInHoliday(key);
-        const fullDay = isFullCompletedDay(key);
+        const eligibleHabits = getEligibleHabits(key);
+        const holiday = state.habits.length > 0
+            ? eligibleHabits.length === 0
+            : isBuiltInHoliday(key);
         const past = key < getTodayKey();
+        const fullDay = past && eligibleHabits.length > 0
+            && eligibleHabits.every(habit => isDone(habit, key));
 
         let type = "";
 
-        const hasOverride = state.habits.some(h => h.attendance && h.attendance[key] && h.attendance[key] !== "holiday");
         if (isToday) type = "current";
         else if (fullDay) type = "completed";
-        else if (holiday && !hasOverride) type = "holiday";
+        else if (holiday) type = "holiday";
         else if (past) type = "failed";
 
         const dot = document.createElement("button");
@@ -363,12 +383,13 @@ function openDayPopover(key) {
     } else {
         state.habits.forEach(habit => {
             const done = isDone(habit, key);
+            const holiday = !isEligibleDay(habit, key);
 
             html += `
                 <div class="pop-row">
                     <span>${escapeHtml(habit.name)}</span>
                     <span class="${done ? "pop-done" : "pop-pending"}">
-                        ${done ? "✓ done" : "not completed"}
+                        ${holiday ? "Holiday" : done ? "✓ done" : "not completed"}
                     </span>
                 </div>
             `;
@@ -393,9 +414,13 @@ function toggleHabit(id) {
     const today = getTodayKey();
     const currentlyDone = isDone(habit, today);
 
-    setDone(habit, today, !currentlyDone);
-    saveHabits();
-    renderAll();
+    if (habit.safe !== "NA") {
+        setAttendanceStatus(habit, today, currentlyDone ? "absent" : "present");
+    } else {
+        setDone(habit, today, !currentlyDone);
+        saveHabits();
+        renderAll();
+    }
 
     const everythingDone =
         state.habits.length > 0 &&
@@ -420,14 +445,14 @@ function formatTime(time) {
 }
 
 function getAttendanceHabit() {
-    return state.habits.find(h => h.id === state.selectedHabitId);
+    return state.habits.find(h => h.id === state.attendanceHabitId);
 }
 
 function openAttendance(habitId) {
     const habit = state.habits.find(h => h.id === habitId);
     if (!habit || habit.safe === "NA") return;
 
-    state.selectedHabitId = habitId;
+    state.attendanceHabitId = habitId;
 
     document.getElementById("attendanceCard").classList.remove("hidden");
 
@@ -448,17 +473,18 @@ function openAttendance(habitId) {
 
 function closeAttendance() {
     document.getElementById("attendanceCard").classList.add("hidden");
+    state.attendanceHabitId = null;
     state.selectedAttendanceDay = null;
 }
 
 function getAttendanceStatus(habit, key) {
-    if (habit.attendance && habit.attendance[key]) {
-        return habit.attendance[key];
+    const override = habit.attendance?.[key];
+    const done = isDone(habit, key);
+    if (override === "holiday") return "holiday";
+    if (!override && isBuiltInHoliday(key) && !(habit.safe !== "NA" && done)) {
+        return "holiday";
     }
-
-    if (isBuiltInHoliday(key)) return "holiday";
-    if (isDone(habit, key)) return "present";
-    return "absent";
+    return done ? "present" : "absent";
 }
 
 function setAttendanceStatus(habit, key, status) {
@@ -467,17 +493,9 @@ function setAttendanceStatus(habit, key, status) {
     habit.attendance ||= {};
     habit.attendance[key] = status;
 
-    if (status === "present") {
-        setDone(habit, key, true);
-    } else if (status === "absent") {
-        setDone(habit, key, false);
-    } else if (status === "holiday") {
-        delete habit.attendance[key];
-        setDone(habit, key, false);
-    }
+    setDone(habit, key, status === "present");
 
     saveHabits();
-    renderAttendance();
     renderAll();
 }
 
@@ -528,16 +546,10 @@ function renderAttendance() {
     const body = document.getElementById("attendanceTableBody");
     let html = `<tr><td>${escapeHtml(habit.name)}</td>`;
 
-    for (let day = 1; day <= totalDays; day++) {
-        const key = dateKey(new Date(
-            new Date().getFullYear(),
-            new Date().getMonth(),
-            day
-        ));
-
-        const holiday = isBuiltInHoliday(key);
-        const future = key > getTodayKey();
-        const today = key === getTodayKey();
+    const todayKey = getTodayKey();
+    for (const key of monthKeys(true)) {
+        const future = key > todayKey;
+        const today = key === todayKey;
 
         const status = future ? "future" : getAttendanceStatus(habit, key);
 
@@ -555,11 +567,7 @@ function renderAttendance() {
                     data-attendance-day="${key}"
                     ${future ? "disabled" : ""}
                     title="${
-                        holiday
-                            ? "Built-in holiday — click to select"
-                            : future
-                                ? "Future day"
-                                : `Select ${formatDate(key)}`
+                        future ? "Future day" : `Select ${formatDate(key)}`
                     }"
                 >
                     ${text}
@@ -621,8 +629,8 @@ function deleteHabit(id) {
 
     if (state.selectedHabitId === id) {
         state.selectedHabitId = state.habits[0]?.id || null;
-        closeAttendance();
     }
+    if (state.attendanceHabitId === id) closeAttendance();
 
     saveHabits();
     renderAll();
@@ -638,9 +646,6 @@ function resetSingleHabit(id) {
     state.activeActionHabitId = null;
 
     saveHabits();
-    if (!document.getElementById("attendanceCard").classList.contains("hidden") && state.selectedHabitId === id) {
-        renderAttendance();
-    }
     renderAll();
     showMotivation(`Reset progress for "${habit.name}".`);
 }
@@ -702,6 +707,7 @@ function renderAll() {
     renderDial();
     renderHabits();
     renderWeek();
+    renderAttendance();
 }
 
 document.addEventListener("click", event => {
@@ -843,7 +849,7 @@ document.querySelectorAll(".attendance-control").forEach(button => {
         const day = state.selectedAttendanceDay;
 
         if (!habit || !day) {
-            showMotivation("Select a working day first.");
+            showMotivation("Select a day first.");
             return;
         }
 
