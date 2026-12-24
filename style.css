@@ -37,39 +37,30 @@ button { cursor: pointer; }
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     min-height: 105px;
 }
 
 .logo {
-    font-size: clamp(3rem, 6vw, 5.2rem);
-    line-height: .9;
-    letter-spacing: -.065em;
-    font-weight: 900;
-}
-
-.logo span {
-    color: var(--yellow-dark);
+    width: 550px;
+    min-width: 0;
+    aspect-ratio: 2570 / 495;
     position: relative;
+    overflow: hidden;
+    mix-blend-mode: darken;
 }
 
-.logo span::after {
-    content: "";
+/* Frame the wordmark and tagline without the source image's outer margins. */
+.logo img {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -.02em;
-    height: .12em;
-    border-radius: 99px;
-    background: var(--yellow-dark);
-}
-
-.tagline {
-    color: #777268;
-    margin-top: 12px;
-    font-size: .95rem;
+    top: -34.34%;
+    left: -3.11%;
+    width: 106.26%;
+    height: auto;
 }
 
 .motivation-button {
+    flex-shrink: 0;
     width: 62px;
     height: 62px;
     border: 1px solid var(--line);
